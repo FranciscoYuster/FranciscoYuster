@@ -1,0 +1,42 @@
+name: Achievement cards
+
+on:
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: achievement-cards
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r scripts/achievements/requirements.txt
+
+      - name: Rebuild the cards if a tier changed
+        run: python scripts/achievements/update.py
+
+      - name: Commit changes
+        run: |
+          git add README.md assets/achievements assets/blue-achievement-*.gif scripts/achievements/tiers.json
+          if git diff --cached --quiet; then
+            echo "Nothing to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(readme): update achievement cards"
+          git push
