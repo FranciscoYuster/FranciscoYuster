@@ -2,8 +2,9 @@
 
 Reads the tiers and badge images from the public achievements tab (no auth),
 compares them with tiers.json and, only when they differ, rewrites
-assets/blue-achievement-<slug>-<theme>.gif, assets/achievements/<slug>.png,
-the card alt texts in README.md and tiers.json.
+assets/<colour>-achievement-<slug>-<theme>.gif (removing the one of the previous
+colour), assets/achievements/<slug>.png, the card alt texts and image paths in
+README.md and tiers.json.
 
 There are no fallback tiers: when the page cannot be fetched or parsed,
 nothing is written. Everything is built in a temporary directory first.
@@ -11,8 +12,9 @@ nothing is written. Everything is built in a temporary directory first.
 Usage: python3 scripts/achievements/update.py
 Exit status: 0 updated, unchanged or page unreachable (warning); 1 the page
 was read but cannot be trusted (layout changed, achievement missing, tier
-going down) or the README no longer has the expected alt text.
+going down) or the README no longer has the expected alt text or image path.
 """
+import glob
 import json
 import os
 import re
@@ -24,7 +26,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from cards import ACHIEVEMENTS, render  # noqa: E402
+from cards import ACHIEVEMENTS, GOLD_TIER, gif_name, render  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 STATE = os.path.join(HERE, "tiers.json")
@@ -75,14 +77,31 @@ def check(tiers, previous):
                             "edit tiers.json by hand if this is real")
 
 
-def with_alt_texts(readme, tiers):
-    for name, tier in tiers.items():
-        pattern = rf'(alt="Logro de GitHub {re.escape(name)})(?: x\d+)?(?=: )'
-        label = f" x{tier}" if tier > 1 else ""
+def with_cards(readme, tiers):
+    """README with the alt text and image paths of every card matching its tier."""
+    for slug, name, _ in ACHIEVEMENTS:
+        tier = tiers[name]
+        pattern = rf'(alt="Logro de GitHub {re.escape(name)})(?: x\d+)?(?: \(oro\))?(?=: )'
+        label = (f" x{tier}" if tier > 1 else "") + (" (oro)" if tier >= GOLD_TIER else "")
         readme, n = re.subn(pattern, lambda m: m.group(1) + label, readme)
         if n != 1:
             raise PageError(f"{name}: expected one card alt text in README.md, found {n}")
+        for theme in THEMES:
+            readme, n = re.subn(rf"assets/[a-z]+-achievement-{slug}-{theme}\.gif",
+                                f"assets/{gif_name(slug, theme, tier)}", readme)
+            if n != 1:
+                raise PageError(f"{name}: expected one {theme} card image in README.md, found {n}")
     return readme
+
+
+def remove_stale(tiers):
+    """Delete the GIFs left behind by a card that changed colour."""
+    for slug, name, _ in ACHIEVEMENTS:
+        for theme in THEMES:
+            current = gif_name(slug, theme, tiers[name])
+            for path in glob.glob(os.path.join(ROOT, "assets", f"*-achievement-{slug}-{theme}.gif")):
+                if os.path.basename(path) != current:
+                    os.remove(path)
 
 
 def build(tmp, found):
@@ -98,7 +117,7 @@ def build(tmp, found):
             fh.write(data)
         outputs.append((badge, os.path.join(ROOT, "assets", "achievements", f"{slug}.png")))
         for theme in THEMES:
-            filename = f"blue-achievement-{slug}-{theme}.gif"
+            filename = gif_name(slug, theme, tier)
             path = os.path.join(tmp, filename)
             with open(path, "wb") as fh:
                 fh.write(render(theme, name, meaning, tier, badge, index))
@@ -119,12 +138,13 @@ def main():
             return 0
         print(f"tiers changed: {previous} -> {tiers}")
         with open(README, encoding="utf-8", newline="") as fh:
-            readme = with_alt_texts(fh.read(), tiers)
+            readme = with_cards(fh.read(), tiers)
         with tempfile.TemporaryDirectory() as tmp:
             for source, target in build(tmp, found):
                 shutil.copyfile(source, target)
         with open(README, "w", encoding="utf-8", newline="") as fh:
             fh.write(readme)
+        remove_stale(tiers)
         with open(STATE, "w", encoding="utf-8") as fh:
             json.dump(tiers, fh, indent=2)
             fh.write("\n")
