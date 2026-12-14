@@ -31,7 +31,7 @@ jobs:
 
       - name: Commit changes
         run: |
-          git add README.md assets/achievements assets/blue-achievement-*.gif scripts/achievements/tiers.json
+          git add -A -- README.md assets/achievements 'assets/*-achievement-*.gif' scripts/achievements/tiers.json
           if git diff --cached --quiet; then
             echo "Nothing to commit"
             exit 0

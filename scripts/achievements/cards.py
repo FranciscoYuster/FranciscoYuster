@@ -1,7 +1,8 @@
 """Pixel cards for the GitHub achievements: the badge pixelated to a small
 palette, the Spanish name of what it rewards, the tier (x2, x3...) as pixel
-pips, and a shine in the brand accent that sweeps across like a hover. One GIF
-per card; the shine is offset per card so it walks along the row.
+pips, and a shine that sweeps across like a hover. Cards wear the brand accent,
+except GitHub's top tier, which turns the whole card gold. One GIF per card; the
+shine is offset per card so it walks along the row.
 
 Port of ascii-tree/combo_achievements.py. render(...) returns the GIF bytes,
 392x168 shown at 196x84.
@@ -16,6 +17,17 @@ FRAMES, SHINE, DELAY = 30, 9, 8
 BADGE, CELL = 56, 1      # badge grid (cells) and display px per cell: same grain as the other pieces
 COLORS = 20              # badge palette size
 PHASE = 5                # frames between the shine of one card and the next
+GOLD_TIER = 4            # GitHub's top tier
+# card: background, edge: border, rim: inner bevel, flash: border while the
+# shine passes, tint/lift: colour and strength of the shine
+GOLD = {
+    "light": {"card": (255, 236, 168, 255), "edge": (176, 126, 8, 255), "rim": (232, 190, 70, 255),
+              "ink": (72, 46, 0, 255), "muted": (116, 82, 6, 255), "accent": (140, 92, 0, 255),
+              "flash": (214, 158, 20, 255), "tint": (255, 255, 255), "lift": 0.6},
+    "dark": {"card": (48, 37, 9, 255), "edge": (201, 154, 35, 255), "rim": (112, 85, 20, 255),
+             "ink": (255, 229, 143, 255), "muted": (214, 183, 108, 255), "accent": (245, 197, 66, 255),
+             "flash": (255, 232, 140, 255), "tint": (255, 214, 92), "lift": 0.22},
+}
 # (slug, name on GitHub, Spanish meaning), in README order
 ACHIEVEMENTS = [
     ("pull-shark", "Pull Shark", "PRs mergeados"),
@@ -36,14 +48,32 @@ def pixel_badge(path):
     return pal.resize((BADGE * CELL, BADGE * CELL), Image.NEAREST)
 
 
+def skin(theme, tier):
+    """Colours of a card: gold for the top tier, the brand blue otherwise."""
+    if tier >= GOLD_TIER:
+        return {"color": "gold", **GOLD[theme]}
+    th, accent = THEMES[theme], ACCENT[theme]
+    return {"color": "blue", "card": th["card"], "edge": th["edge"], "rim": None, "ink": th["ink"],
+            "muted": th["muted"], "accent": accent, "flash": accent,
+            "tint": (255, 255, 255) if theme == "dark" else (236, 242, 255),
+            "lift": 0.55 if theme == "light" else 0.14}
+
+
+def gif_name(slug, theme, tier):
+    """File name in assets/. It changes with the colour so GitHub's image cache is not reused."""
+    return f"{skin(theme, tier)['color']}-achievement-{slug}-{theme}.gif"
+
+
 def card(theme, name, meaning, tier, badge, f, phase):
-    th = THEMES[theme]
-    accent = ACCENT[theme]
+    th = skin(theme, tier)
+    accent = th["accent"]
     img, d = canvas(W, H)
     t = (f - phase) % FRAMES
     hot = t < SHINE
     d.rounded_rectangle([0, 0, W - 1, H - 1], radius=6, fill=th["card"],
-                        outline=accent if hot and 2 <= t <= SHINE - 2 else th["edge"])
+                        outline=th["flash"] if hot and 2 <= t <= SHINE - 2 else th["edge"])
+    if th["rim"]:
+        d.rounded_rectangle([1, 1, W - 2, H - 2], radius=5, outline=th["rim"])
     side = BADGE * CELL
     img.alpha_composite(badge, (10, (H - side) // 2))
     x0 = 10 + side + 10
@@ -66,13 +96,11 @@ def card(theme, name, meaning, tier, badge, f, phase):
         # a diagonal band of light crossing the card
         band = -30 + (W + 60) * t / (SHINE - 1)
         px = img.load()
-        lift = 0.55 if theme == "light" else 0.14
-        tint = (255, 255, 255) if theme == "dark" else (236, 242, 255)
         for y in range(1, H - 1):
             for xx in range(1, W - 1):
                 u = xx - band + (y - H / 2) * 0.5
                 if px[xx, y][3] and (-6 <= u < 4 or 7 <= u < 9):
-                    px[xx, y] = mix(px[xx, y], tint, lift)
+                    px[xx, y] = mix(px[xx, y], th["tint"], th["lift"])
     padded, _ = canvas(W + 2 * PAD, H)
     padded.paste(img, (PAD, 0))
     return padded
